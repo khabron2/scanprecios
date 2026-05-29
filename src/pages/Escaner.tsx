@@ -5,7 +5,7 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import { Html5Qrcode } from 'html5-qrcode';
-import { Camera, RefreshCw, Volume2, PocketKnife, AlertTriangle, Plus, Save, Undo, Check, RotateCcw, Image as ImageIcon, Eye, Zap, HelpCircle } from 'lucide-react';
+import { Camera, RefreshCw, Volume2, PocketKnife, AlertTriangle, Plus, Save, Undo, Check, RotateCcw, Image as ImageIcon, Eye, Zap, HelpCircle, Upload } from 'lucide-react';
 import { searchProductByCode, uploadImageToDrive, createProductOnSheets, compressImage } from '../services/sheetsService';
 import { Product, ScannedProduct, ControlSession, AppSettings } from '../types';
 
@@ -48,6 +48,8 @@ export default function Escaner({ session, settings, onUpdateSession, onNavigate
 
   const qrReaderRef = useRef<Html5Qrcode | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const barcodeImageInputRef = useRef<HTMLInputElement | null>(null);
+  const [isScanningImageFile, setIsScanningImageFile] = useState(false);
   const scanRegionId = "camera_reader_element";
 
   // Efecto inicial: Detectar cámaras
@@ -135,7 +137,7 @@ export default function Escaner({ session, settings, onUpdateSession, onNavigate
     setFlashOn(false);
   };
 
-  // Iniciar Cámara HTML5QRCODE
+  // Iniciar Cámara HTML5QRCODE con doble reintento y fallback inteligente
   const startScanningCamera = async () => {
     await stopCameraAndCleanup();
     setCameraError(null);
@@ -148,7 +150,7 @@ export default function Escaner({ session, settings, onUpdateSession, onNavigate
       const config = {
         fps: 12,
         qrbox: (width: number, height: number) => {
-          // Retangular para códigos de barras en celulares
+          // Rectangular para códigos de barras en celulares, optimizado para góndolas
           const boxWidth = Math.min(width * 0.85, 450);
           const boxHeight = Math.min(height * 0.45, 180);
           return { width: boxWidth, height: boxHeight };
@@ -156,20 +158,56 @@ export default function Escaner({ session, settings, onUpdateSession, onNavigate
         aspectRatio: 1.777778
       };
 
-      await html5QrCode.start(
-        selectedCameraId ? { deviceId: selectedCameraId } : { facingMode: "environment" },
-        config,
-        (decodedText) => {
-          // Código detectado con éxito
-          handleBarcodeScanned(decodedText);
-        },
-        (errorMessage) => {
-          // Errores de frame silenciosos (normal en escaneo continuo)
-        }
-      );
+      try {
+        // Intentar primero con facingMode puro para dejar que el navegador resuelva la mejor lente trasera
+        // Esto previene fallos por IDs inválidos antes de que hubieran permisos otorgados.
+        await html5QrCode.start(
+          { facingMode: "environment" },
+          config,
+          (decodedText) => {
+            handleBarcodeScanned(decodedText);
+          },
+          (errorMessage) => {
+            // Errores de frame silenciosos (normal en escaneo continuo)
+          }
+        );
+      } catch (innerErr: any) {
+        console.warn("Fallo inicio con facingMode puro, reintentando con ID seleccionado...", innerErr);
+        // Si falla, caemos al id seleccionado o de reserva
+        await html5QrCode.start(
+          selectedCameraId ? { deviceId: selectedCameraId } : { facingMode: "environment" },
+          config,
+          (decodedText) => {
+            handleBarcodeScanned(decodedText);
+          },
+          (errorMessage) => {
+            // Silencioso
+          }
+        );
+      }
+
+      // Una vez iniciado exitosamente (ya obtuvo permiso), recuperamos los nombres reales de las cámaras
+      if (navigator.mediaDevices && navigator.mediaDevices.enumerateDevices) {
+        setTimeout(async () => {
+          try {
+            const devices = await navigator.mediaDevices.enumerateDevices();
+            const cameras = devices.filter(d => d.kind === 'videoinput');
+            setAvailableCameras(cameras);
+            // Autoseleccionar la activa si es posible
+            const activeTrack = html5QrCode.getRunningTrackCapabilities();
+            if (activeTrack && activeTrack.deviceId) {
+              setSelectedCameraId(activeTrack.deviceId);
+            }
+          } catch (deviceErr) {
+            console.warn("No se pudo regenerar lista de dispositivos:", deviceErr);
+          }
+        }, 1000);
+      }
+
     } catch (e: any) {
       setCameraActive(false);
-      setCameraError(e.message || "No se pudo acceder a la cámara trasera. Asegúrese de dar permisos.");
+      console.error("Fallo crítico abriendo cámara:", e);
+      setCameraError(e.message || "No se pudo acceder a la cámara trasera. Asegúrese de otorgar permisos.");
     }
   };
 
@@ -285,6 +323,42 @@ export default function Escaner({ session, settings, onUpdateSession, onNavigate
     setScannedCode('');
     setProductFound(null);
     setIsNewProduct(false);
+  };
+
+  // Escanear código de barra desde archivo o captura nativa de imagen (Excelente fallback si falla webcam)
+  const handleBarcodeImageSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files;
+    if (!files || files.length === 0) return;
+
+    setIsScanningImageFile(true);
+    const file = files[0];
+    await stopCameraAndCleanup();
+
+    try {
+      showNotify("Procesando foto del código de barras...", "info");
+      
+      // Creamos un scanner temporal en el elemento de la cámara
+      const html5QrCode = new Html5Qrcode(scanRegionId);
+      const decodedText = await html5QrCode.scanFile(file, true);
+      
+      playBeepSystem();
+      triggerVibrate();
+      showNotify("¡Código descifrado con éxito!", "success");
+      
+      // Procesar código obtenido
+      await handleBarcodeScanned(decodedText);
+    } catch (err: any) {
+      console.warn("Fallo decodificación de imagen:", err);
+      alert(
+        "No se pudo detectar un código de barras en la fotografía.\n\nSugerencias:\n" +
+        "1. Asegúrese de que el código esté bien enfocado de cerca y bien iluminado.\n" +
+        "2. Evite sombras sobre las líneas del código.\n" +
+        "3. Si tiene dificultades, puede digitar el número directamente abajo en el 'Simulador Manual'."
+      );
+    } finally {
+      setIsScanningImageFile(false);
+      e.target.value = ''; // Resetear input
+    }
   };
 
   // ACCIÓN GUARDAR CAMBIOS (Agregar al listado / actualizar precio)
@@ -486,11 +560,34 @@ export default function Escaner({ session, settings, onUpdateSession, onNavigate
               </div>
             )}
 
-            {/* ERROR DE CÁMARA */}
+            {/* ERROR DE CÁMARA CON GUÍA DE RESOLUCIÓN PARA INTEGRACIONES / MÓVILES */}
             {cameraError && (
-              <div className="p-3 bg-red-50 border border-red-200 text-red-800 rounded-xl text-xs mb-3 flex flex-col gap-1.5">
-                <span className="font-semibold">{cameraError}</span>
-                <span className="text-[10px] text-red-600">Es posible que deba utilizar el simulador de manual si está probando en un entorno iFrame limitado. Puede escribir el código arriba.</span>
+              <div className="p-4 bg-rose-50 border border-rose-200 text-rose-800 rounded-2xl text-xs mb-4 space-y-3 shadow-sm">
+                <div className="flex items-start gap-2">
+                  <AlertTriangle className="w-4 h-4 text-rose-600 flex-shrink-0 mt-0.5" />
+                  <div className="space-y-0.5">
+                    <p className="font-bold text-rose-950">No se pudo activar la cámara de forma continua</p>
+                    <p className="text-[11px] leading-relaxed font-light text-rose-800">{cameraError}</p>
+                  </div>
+                </div>
+                
+                <div className="border-t border-rose-100 pt-2.5 space-y-2 text-[11px] text-slate-700">
+                  <p className="font-semibold text-[#003870]">📋 Guía rápida para resolver:</p>
+                  <ul className="list-disc list-inside space-y-1 pl-1 text-slate-600 font-light">
+                    <li>
+                      <strong className="font-semibold text-slate-800">¿Abrió el link desde WhatsApp o Telegram?</strong> Los navegadores internos de estas apps bloquean la cámara. Pulse el menú de 3 puntos arriba a la derecha y elija <span className="font-semibold text-[#003870]">"Abrir en Chrome"</span> o <span className="font-semibold text-[#003870]">"Abrir en Safari"</span>.
+                    </li>
+                    <li>
+                      <strong className="font-semibold text-slate-800">Restablecer permisos de sitio:</strong> En Chrome, toque el candado o ajustes al lado del enlace (ej: <span className="font-mono">precios.vercel.app</span>), vaya a <span className="font-semibold">Permisos de sitio</span> y active <span className="font-semibold">Cámara: Permitir</span>.
+                    </li>
+                    <li>
+                      <strong className="font-semibold text-slate-800">Instale la aplicación:</strong> Siga la guía para guardarlo en la Pantalla de Inicio desde su pantalla de Login. Esto habilitará la vista nativa de pantalla completa y retendrá los permisos de cámara persistentes.
+                    </li>
+                  </ul>
+                  <div className="bg-amber-50 border border-amber-200 text-amber-900 rounded-lg p-2 mt-2 text-[10px] leading-normal font-medium">
+                    💡 <strong className="font-bold uppercase">¡Alternativa Failsafe!</strong> Si tu celular sigue bloqueando la cámara en vivo, utiliza el botón de abajo <strong className="text-[#003870]">"Tomar Foto / Cargar de Galería"</strong>. Éste no requiere stream continuo de cámara web y funciona de inmediato en el 100% de los teléfonos.
+                  </div>
+                </div>
               </div>
             )}
 
@@ -529,20 +626,45 @@ export default function Escaner({ session, settings, onUpdateSession, onNavigate
                   </div>
                 </>
               ) : (
-                <div id="camera_placement_visual" className="text-center p-6 flex flex-col items-center">
+                <div id="camera_placement_visual" className="text-center p-6 flex flex-col items-center w-full">
                   <div className="p-4 bg-slate-900 rounded-full border border-slate-800 mb-3 text-slate-400">
                     <Camera className="w-8 h-8" />
                   </div>
-                  <p className="text-xs text-slate-300 max-w-xs font-light leading-relaxed">
-                    Haga clic en el botón de abajo para activar la cámara de su dispositivo y escanear.
+                  <p className="text-xs text-slate-300 max-w-xs font-light leading-relaxed mb-1">
+                    Active la cámara en vivo de fiscalización o cargue una foto nítida.
                   </p>
-                  <button
-                    id="trigger_camera_on"
-                    onClick={startScanningCamera}
-                    className="mt-4 px-4 py-2 bg-slate-100 hover:bg-[#003870] text-slate-800 hover:text-white font-bold text-xs rounded-xl shadow transition-all flex items-center gap-1.5 cursor-pointer"
-                  >
-                    Encender Cámara trasera
-                  </button>
+                  
+                  <div className="flex flex-col items-center w-full gap-2 mt-3">
+                    <button
+                      id="trigger_camera_on"
+                      type="button"
+                      onClick={startScanningCamera}
+                      className="px-4 py-2.5 bg-slate-105 hover:bg-[#003870] border border-slate-200 hover:border-[#003870] text-slate-700 hover:text-white font-bold text-xs rounded-xl shadow-sm transition-all flex items-center justify-center gap-1.5 cursor-pointer w-full max-w-[240px]"
+                    >
+                      <Camera className="w-4 h-4 text-sky-600 group-hover:text-white" />
+                      Encender Cámara en Vivo
+                    </button>
+
+                    <div className="text-[10px] text-slate-500 font-bold uppercase select-none py-0.5">— O TAMBIÉN —</div>
+
+                    <button
+                      id="trigger_file_barcode_scan"
+                      type="button"
+                      onClick={() => barcodeImageInputRef.current?.click()}
+                      disabled={isScanningImageFile}
+                      className="px-4 py-2.5 bg-amber-50 hover:bg-amber-100 text-amber-800 hover:text-amber-950 font-bold text-xs rounded-xl border border-amber-200 hover:border-amber-400 transition-all flex items-center justify-center gap-1.5 cursor-pointer w-full max-w-[240px] shadow-sm animate-pulse"
+                    >
+                      <Upload className="w-4 h-4 text-amber-600" />
+                      {isScanningImageFile ? "Procesando Imagen..." : "Tomar Foto / Cargar de Galería"}
+                    </button>
+                    <input
+                      ref={barcodeImageInputRef}
+                      type="file"
+                      accept="image/*"
+                      onChange={handleBarcodeImageSelected}
+                      className="hidden"
+                    />
+                  </div>
                 </div>
               )}
             </div>

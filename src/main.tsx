@@ -8,3 +8,16 @@ createRoot(document.getElementById('root')!).render(
     <App />
   </StrictMode>,
 );
+
+// Register service worker for Progressive Web App (PWA) installability and offline support
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('/sw.js')
+      .then((reg) => {
+        console.log('Service Worker registrado con éxito:', reg.scope);
+      })
+      .catch((err) => {
+        console.warn('Fallo registrando el Service Worker:', err);
+      });
+  });
+}

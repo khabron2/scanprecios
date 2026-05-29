@@ -4,7 +4,7 @@
  */
 
 import React, { useState } from 'react';
-import { ShieldCheck, User, Lock, ArrowRight, CornerDownRight } from 'lucide-react';
+import { ShieldCheck, User, Lock, ArrowRight, CornerDownRight, Smartphone, Share2, Chrome, ChevronDown, ChevronUp, AlertCircle, Sparkles, Compass } from 'lucide-react';
 
 interface LoginProps {
   onLoginSuccess: (inspectorName: string) => void;
@@ -14,6 +14,7 @@ export default function Login({ onLoginSuccess }: LoginProps) {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
+  const [showInstallGuide, setShowInstallGuide] = useState(false);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -136,6 +137,69 @@ export default function Login({ onLoginSuccess }: LoginProps) {
             </div>
           </div>
         </div>
+      </div>
+
+      {/* SECCIÓN PWA / INSTALACIÓN PANTALLA COMPLETA */}
+      <div className="w-full max-w-md mt-4 bg-slate-100 border border-slate-200 rounded-2xl overflow-hidden transition-all duration-300">
+        <button
+          id="toggle_pwa_guide"
+          type="button"
+          onClick={() => setShowInstallGuide(!showInstallGuide)}
+          className="w-full px-5 py-3.5 flex justify-between items-center text-xs font-bold text-slate-700 hover:bg-slate-200 transition-all cursor-pointer"
+        >
+          <span className="flex items-center gap-2">
+            <Smartphone className="w-4 h-4 text-[#003870] animate-bounce" />
+            📱 ¿Cómo instalar y ver en PANTALLA COMPLETA?
+          </span>
+          <span className="text-slate-500 font-bold">
+            {showInstallGuide ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+          </span>
+        </button>
+
+        {showInstallGuide && (
+          <div className="p-5 border-t border-slate-200 bg-white space-y-4 text-xs text-slate-600">
+            <div className="p-3 bg-blue-50/70 border border-blue-100 rounded-xl text-slate-700 flex gap-2">
+              <AlertCircle className="w-4 h-4 text-amber-600 flex-shrink-0 mt-0.5" />
+              <p className="text-[11px] leading-relaxed">
+                <strong>¿Por qué instalar?</strong> Al instalar la app en su inicio, se abrirá en <span className="font-bold text-[#003870]">Pantalla Completa</span> (sin barras de navegador web) y el sistema mantendrá guardado de forma permanente el permiso de acceso a la <span className="font-bold">cámara trasera</span>.
+              </p>
+            </div>
+
+            <div className="space-y-3">
+              {/* Opción iOS */}
+              <div className="space-y-1.5 p-3 rounded-xl bg-slate-50 border border-slate-150">
+                <div className="flex items-center gap-1.5 font-bold text-[#003870] text-xs">
+                  <Compass className="w-4 h-4 text-sky-600" />
+                  Instalar en iPhone / iPad (Safari)
+                </div>
+                <ol className="list-decimal list-inside pl-1 text-[11px] leading-relaxed text-slate-600 space-y-1">
+                  <li>Abra la app desde el navegador <strong className="text-slate-800">Safari</strong> oficial.</li>
+                  <li>Presione el botón <strong className="text-slate-800 inline-flex items-center gap-1 whitespace-nowrap">Compartir <Share2 className="w-3 h-3 text-blue-500" /></strong> (flecha arriba).</li>
+                  <li>Deslice hacia abajo y pulse <strong className="text-slate-800">"Agregar a la pantalla de inicio"</strong>.</li>
+                  <li>Guarde con el nombre por defecto. ¡Listo! Ábrala desde su escritorio.</li>
+                </ol>
+              </div>
+
+              {/* Opción Android */}
+              <div className="space-y-1.5 p-3 rounded-xl bg-slate-50 border border-slate-150">
+                <div className="flex items-center gap-1.5 font-bold text-[#003870] text-xs">
+                  <Chrome className="w-4 h-4 text-amber-600" />
+                  Instalar en Android (Chrome)
+                </div>
+                <ol className="list-decimal list-inside pl-1 text-[11px] leading-relaxed text-slate-600 space-y-1">
+                  <li>Abra el enlace en el navegador <strong className="text-slate-800">Google Chrome</strong>.</li>
+                  <li>Presione el menú de <strong className="text-slate-800">3 puntos</strong> verticales arriba a la derecha.</li>
+                  <li>Toque la opción <strong className="text-slate-800">"Instalar aplicación"</strong> o <strong className="text-slate-800">"Agregar a la pantalla principal"</strong>.</li>
+                  <li>Presione "Aceptar" o "Instalar". Se descargará el acceso directo de inmediato.</li>
+                </ol>
+              </div>
+            </div>
+
+            <p className="text-[10px] text-center text-slate-400 font-light italic leading-normal">
+              * Nota: Si se encuentra dentro de navegadores integrados (como WhatsApp, Gmail o Telegram), pulse primero en "Abrir en navegador del sistema".
+            </p>
+          </div>
+        )}
       </div>
 
       <div className="mt-8 text-center text-[11px] text-slate-400 max-w-sm leading-relaxed px-4">
