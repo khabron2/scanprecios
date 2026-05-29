@@ -1,0 +1,6 @@
+{
+  "name": "Control Comercial Catamarca",
+  "description": "Aplicación de control comercial, escaneo y reporte para el Departamento Lealtad Comercial Catamarca.",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
